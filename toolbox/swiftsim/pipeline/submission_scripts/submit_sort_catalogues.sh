@@ -47,4 +47,7 @@ mpirun -- python3 -u -m mpi4py \
   ${SLURM_ARRAY_TASK_ID} \
   "${1}/sorted_catalogues"
 
+# Make the sorted catalogue read only
+chmod a=r "${1}/sorted_catalogues/$(printf 'OrderedSubSnap_%03d.hdf5' "$SLURM_ARRAY_TASK_ID")"
+
 echo "Job complete!"

@@ -70,6 +70,9 @@ done
 # Copy the submission scripts into the HBT folders
 cp ./submission_scripts/submit_HBT.sh $HBT_FOLDER
 
+# Copy the clean up script into the HBT folder
+cp ./clean_HBT.sh $HBT_FOLDER
+
 # Replace the current PWD in those submission scripts, so that they have the global
 # path of the HBT-HERONS executable
 sed -i "s@CURRENT_PWD@${PWD}@g" $HBT_FOLDER/submit_HBT.sh
