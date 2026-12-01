@@ -24,6 +24,10 @@ fi
 
 LAST_INDEX=$(tail -n 1 timing.log | awk '{print $1}')
 MAX_INDEX=$(grep '^MaxSnapshotIndex' config.txt | awk '{print $2}')
+if [ -z "$MAX_INDEX" ]; then
+  echo "Could not read MaxSnapshotIndex from config.txt"
+  exit 1
+fi
 if [ "$LAST_INDEX" -eq "$MAX_INDEX" ]; then
   echo "All snapshots have been completed (last SnapshotIndex = $LAST_INDEX)"
   MAX_INDEX_TO_DELETE=$LAST_INDEX
