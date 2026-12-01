@@ -3,7 +3,7 @@
 #SBATCH --cpus-per-task=8
 #SBATCH -p cosma8
 #SBATCH -A dp004
-#SBATCH -t 02:00:00
+#SBATCH -t 06:00:00
 
 set -e
 
