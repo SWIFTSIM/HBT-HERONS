@@ -143,8 +143,8 @@ def read_swift_cell_grid(swift_cell_file, snap_nr):
     """
     Read the SWIFT top level cell structure from a snapshot file.
 
-    Returns the number of cells along each axis and the comoving cell size
-    converted to Mpc (to match the units of the halo centres below).
+    Returns the number of cells along each axis, the comoving cell size,
+    origin, boxsize, zoom_in flag, and h (converted to Mpc to match halo centres).
     """
     from virgo.util.partial_formatter import PartialFormatter
     formatter = PartialFormatter()
@@ -155,12 +155,20 @@ def read_swift_cell_grid(swift_cell_file, snap_nr):
     with h5py.File(filename, "r") as infile:
         cell_dimension = infile["Cells/Meta-data"].attrs["dimension"][:].astype(np.int64)
         cell_size = np.asarray(infile["Cells/Meta-data"].attrs["size"], dtype=np.float64)
+        cell_origin = np.asarray(
+            infile["Cells/Meta-data"].attrs.get("Origin", np.zeros(3)), dtype=np.float64
+        )
+        boxsize = np.asarray(infile["Header"].attrs["BoxSize"], dtype=np.float64)
+        zoom_in = bool(np.atleast_1d(infile["Header"].attrs.get("ZoomIn", 0))[0])
         length_in_cgs = float(infile["Units"].attrs["Unit length in cgs (U_L)"][0])
         h = float(infile["Cosmology"].attrs["h"][0])
 
-    # SWIFT cell sizes are comoving and expressed in SWIFT internal length units
-    cell_size = cell_size * length_in_cgs / mpc_in_cgs
-    return cell_dimension, cell_size, h
+    # SWIFT cell sizes, origin, and BoxSize are comoving in SWIFT internal length units
+    scale = length_in_cgs / mpc_in_cgs
+    cell_size = cell_size * scale
+    cell_origin = cell_origin * scale
+    boxsize = boxsize * scale
+    return cell_dimension, cell_size, cell_origin, boxsize, zoom_in, h
 
 def compute_soap_index(cofp, nbound, length_in_mpch, swift_cell_file, snap_nr, quiet):
     """
@@ -184,10 +192,12 @@ def compute_soap_index(cofp, nbound, length_in_mpch, swift_cell_file, snap_nr, q
 
     # Read the SWIFT cell structure on rank 0 and broadcast
     if comm_rank == 0:
-        cell_dimension, cell_size, h = read_swift_cell_grid(swift_cell_file, snap_nr)
+        cell_dimension, cell_size, cell_origin, boxsize, zoom_in, h = read_swift_cell_grid(swift_cell_file, snap_nr)
     else:
-        cell_dimension = cell_size = h = None
-    cell_dimension, cell_size, h = comm.bcast((cell_dimension, cell_size, h))
+        cell_dimension = cell_size = cell_origin = boxsize = zoom_in = h = None
+    cell_dimension, cell_size, cell_origin, boxsize, zoom_in, h = comm.bcast(
+        (cell_dimension, cell_size, cell_origin, boxsize, zoom_in, h)
+    )
 
     # SOAP's cell index hash assumes an equal number of cells along each axis
     assert cell_dimension[0] == cell_dimension[1] == cell_dimension[2], \
@@ -200,8 +210,18 @@ def compute_soap_index(cofp, nbound, length_in_mpch, swift_cell_file, snap_nr, q
     # SOAP only processes resolved subhalos
     keep = nbound > 0
 
-    # Cell index of each halo centre (matches spatial_sort)
-    cell_indices = (halo_centre // cell_size).astype(np.int64)
+    # Cell index of each halo centre (matches spatial_sort in combine_chunks.py)
+    if zoom_in:
+        extent = cell_dimension * cell_size
+        grid_centre = cell_origin + 0.5 * extent
+        rel_c = (
+            (halo_centre - grid_centre + 0.5 * boxsize) % boxsize
+            - 0.5 * boxsize
+            + 0.5 * extent
+        )
+        cell_indices = np.floor(rel_c / cell_size).astype(np.int64)
+    else:
+        cell_indices = ((halo_centre - cell_origin) // cell_size).astype(np.int64)
     if np.any(keep):
         assert np.min(cell_indices[keep]) >= 0
         for i_cell in range(3):
