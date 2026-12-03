@@ -205,11 +205,26 @@ void SwiftSimReader_t::ReadHeader(int ifile, SwiftSimHeader_t &header)
   Header.DM_maximum_physical_softening = stof(buf);
 
 #ifndef DM_ONLY
-  // Baryonic softening
-  ReadAttribute(file, "Parameters", "Gravity:comoving_baryon_softening", buf);
-  Header.baryon_comoving_softening = stof(buf);
-  ReadAttribute(file, "Parameters", "Gravity:max_physical_baryon_softening", buf);
-  Header.baryon_maximum_physical_softening = stof(buf);
+  // Baryonic softening (fall back to DM softening when absent, e.g. multi-type DMO zoom snapshots)
+  if (H5Aexists_by_name(file, "Parameters", "Gravity:comoving_baryon_softening", H5P_DEFAULT) > 0)
+  {
+    ReadAttribute(file, "Parameters", "Gravity:comoving_baryon_softening", buf);
+    Header.baryon_comoving_softening = stof(buf);
+  }
+  else
+  {
+    Header.baryon_comoving_softening = Header.DM_comoving_softening;
+  }
+
+  if (H5Aexists_by_name(file, "Parameters", "Gravity:max_physical_baryon_softening", H5P_DEFAULT) > 0)
+  {
+    ReadAttribute(file, "Parameters", "Gravity:max_physical_baryon_softening", buf);
+    Header.baryon_maximum_physical_softening = stof(buf);
+  }
+  else
+  {
+    Header.baryon_maximum_physical_softening = Header.DM_maximum_physical_softening;
+  }
 #endif
 
   H5Fclose(file);

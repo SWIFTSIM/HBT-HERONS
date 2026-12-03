@@ -53,7 +53,7 @@ the thermal energy of gas during subhalo unbinding.
 
 | <div style="width:260px">Property</div> | <div style="width:50px">Default</div>       | <div style="width:100px">Description</div>       |
 | :-------------------------------------- | :-----------------------------------------------  | :----------------------------------------------- |
-| `HBT_DM_ONLY`                    | `Off`| Enable if the simulation is dark matter only.                   |
+| `HBT_DM_ONLY`                    | `Off`| Enable if the simulation is single-species dark matter only (`PartType1` only). Leave `Off` for multi-mass zoom-in DMO simulations containing boundary dark matter particles in other particle types (e.g. `PartType2`).                   |
 | `HBT_UNBIND_WITH_THERMAL_ENERGY` | `On`| Enable to include thermal energy of gas when calculating its binding energy. If enabled, the dataset needs to be loaded from the particle outputs. |
 
 ### Internal precision
