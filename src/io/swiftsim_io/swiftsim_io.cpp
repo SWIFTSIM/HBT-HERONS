@@ -820,7 +820,8 @@ inline bool CompParticleHost(const Particle_t &a, const Particle_t &b)
   return a.HostId < b.HostId;
 }
 
-void SwiftSimReader_t::LoadGroups(MpiWorker_t &world, int snapshotId, std::vector<Halo_t> &Halos)
+void SwiftSimReader_t::LoadGroups(MpiWorker_t &world, int snapshotId, std::vector<Halo_t> &Halos,
+                                  const ParticleSnapshot_t *partsnap)
 { // read in particle properties at the same time, to avoid particle look-up at later stage.
   SetSnapshot(snapshotId);
 
@@ -859,15 +860,31 @@ void SwiftSimReader_t::LoadGroups(MpiWorker_t &world, int snapshotId, std::vecto
   assert(local_first_offset >= 0);
   assert(local_last_offset < np_total);
 
-  // Allocate storage for the particles
+  /* The particle snapshot of this output was read from the same files just
+   * before, with the same properties and FoF memberships (HostId), so the FoF
+   * particles can be copied from it instead of reading every file a second
+   * time. Only particles in a FoF are kept, which also avoids sorting the
+   * (typically much larger) set of particles outside FoF groups. */
+  const bool ReuseSnapshot = partsnap != nullptr && HBTConfig.SnapshotFormat == "swiftsim";
   std::vector<Particle_t> ParticleHosts;
-  ParticleHosts.resize(np_local);
+  if (ReuseSnapshot)
+  {
+    HBTInt NumInGroups = 0;
+    for (auto &p : partsnap->Particles)
+      NumInGroups += (p.HostId != Header.NullGroupId);
+    ParticleHosts.reserve(NumInGroups);
+    for (auto &p : partsnap->Particles)
+      if (p.HostId != Header.NullGroupId)
+        ParticleHosts.push_back(p);
+  }
+  else
+    ParticleHosts.resize(np_local);
 
   bool FlagReadId = true; //! HBTConfig.GroupLoadedIndex;
 
   // Allow a limited number of ranks per node to read simultaneously
   int reads_done = 0;
-  for (int rank_within_node = 0; rank_within_node < world.MaxNodeSize; rank_within_node += 1)
+  for (int rank_within_node = 0; rank_within_node < world.MaxNodeSize && !ReuseSnapshot; rank_within_node += 1)
   {
     if (rank_within_node == world.NodeRank)
     {
@@ -911,7 +928,7 @@ void SwiftSimReader_t::LoadGroups(MpiWorker_t &world, int snapshotId, std::vecto
   } // Next MPI rank within the node
 
   // Every rank should have executed the reading code exactly once
-  assert(reads_done == 1);
+  assert(ReuseSnapshot || reads_done == 1);
 
   global_timer.Tick("halo_io", world.Communicator);
 
