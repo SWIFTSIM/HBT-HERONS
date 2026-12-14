@@ -155,6 +155,71 @@ public:
 
 extern Timer_t global_timer;
 
+/* Self-calibrating model of how long it takes to unbind a FoF group as a
+ * function of its particle number. The time per particle is measured during
+ * the unbinding of every snapshot, in logarithmic bins of group size, and is
+ * used to weight FoF groups when distributing them across ranks in the next
+ * snapshot. Before the first measurement every particle costs the same, which
+ * reduces to balancing particle counts. */
+class UnbindingCostModel_t
+{
+public:
+  static const int NumBins = 36; // 4 bins per decade, up to 1e9 particles
+  std::vector<double> SecondsPerParticle;
+  bool IsCalibrated;
+  UnbindingCostModel_t() : SecondsPerParticle(NumBins, 0.), IsCalibrated(false) {}
+
+  static int Bin(HBTInt NumberParticles)
+  {
+    if (NumberParticles < 1)
+      return 0;
+    int bin = (int)(4. * std::log10((double)NumberParticles));
+    return std::min(bin, NumBins - 1);
+  }
+
+  /* Combines the measurements of all ranks and replaces the model. LocalTime
+   * and LocalParticles hold the summed unbinding time and particle number of
+   * the local FoF groups in each bin. */
+  void Calibrate(MPI_Comm comm, std::vector<double> LocalTime, std::vector<double> LocalParticles)
+  {
+    MPI_Allreduce(MPI_IN_PLACE, LocalTime.data(), NumBins, MPI_DOUBLE, MPI_SUM, comm);
+    MPI_Allreduce(MPI_IN_PLACE, LocalParticles.data(), NumBins, MPI_DOUBLE, MPI_SUM, comm);
+
+    bool AnyData = false;
+    for (int i = 0; i < NumBins; i++)
+    {
+      SecondsPerParticle[i] = (LocalParticles[i] > 0) ? LocalTime[i] / LocalParticles[i] : 0.;
+      AnyData |= SecondsPerParticle[i] > 0;
+    }
+    if (!AnyData)
+    {
+      IsCalibrated = false;
+      return;
+    }
+
+    /* Empty bins take the value of the nearest populated bin below them (or
+     * above, for the leading ones). */
+    for (int i = 1; i < NumBins; i++)
+      if (SecondsPerParticle[i] <= 0)
+        SecondsPerParticle[i] = SecondsPerParticle[i - 1];
+    for (int i = NumBins - 2; i >= 0; i--)
+      if (SecondsPerParticle[i] <= 0)
+        SecondsPerParticle[i] = SecondsPerParticle[i + 1];
+    IsCalibrated = true;
+  }
+
+  /* Predicted cost of a FoF group, in integer nanoseconds if calibrated and in
+   * particles otherwise. */
+  HBTInt Weight(HBTInt NumberParticles) const
+  {
+    if (!IsCalibrated)
+      return NumberParticles;
+    return (HBTInt)(1e9 * SecondsPerParticle[Bin(NumberParticles)] * NumberParticles) + 1;
+  }
+};
+
+extern UnbindingCostModel_t UnbindingCostModel;
+
 #define myfopen(filepointer, filename, filemode)                                                                       \
   if (!((filepointer) = fopen(filename, filemode)))                                                                    \
   {                                                                                                                    \

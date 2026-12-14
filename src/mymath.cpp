@@ -5,6 +5,7 @@
 #include "mymath.h"
 
 Timer_t global_timer;
+UnbindingCostModel_t UnbindingCostModel;
 
 int GetGrid(HBTReal x, HBTReal step, int dim)
 {
