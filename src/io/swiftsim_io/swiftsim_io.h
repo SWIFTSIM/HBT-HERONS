@@ -73,7 +73,8 @@ public:
     MPI_Type_free(&MPI_SwiftSimHeader_t);
   }
   void LoadSnapshot(MpiWorker_t &world, int snapshotId, std::vector<Particle_t> &Particles, Cosmology_t &Cosmology);
-  void LoadGroups(MpiWorker_t &world, int snapshotId, std::vector<Halo_t> &Halos);
+  void LoadGroups(MpiWorker_t &world, int snapshotId, std::vector<Halo_t> &Halos,
+                  const ParticleSnapshot_t *partsnap = nullptr);
   void ReadParticleSplits(std::unordered_map<HBTInt, HBTInt> &ParticleSplitMap, int snapshotId);
 };
 
