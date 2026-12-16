@@ -489,8 +489,10 @@ static void MergeHaloFragments(std::vector<Halo_t> &Halos)
   }
   Halos.resize(it1 - Halos.begin() + 1);
 
-  for (auto &h : Halos)
+#pragma omp parallel for schedule(dynamic, 64)
+  for (size_t halo_i = 0; halo_i < Halos.size(); halo_i++)
   {
+    auto &h = Halos[halo_i];
     h.AverageCoordinates();
 
     /* Sort particles by ID to get reproducible Particle vectors regardless of

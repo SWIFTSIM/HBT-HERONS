@@ -30,6 +30,7 @@ foreach(TEST_NAME
     test_build_pos_vel
     test_argsort
     test_sort_by_hash
+    test_parallel_sort
     test_neighbour_search
     test_multi_neighbour_search
     test_decide_host_id

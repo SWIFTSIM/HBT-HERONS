@@ -92,7 +92,8 @@ void ParticleSnapshot_t::ExchangeParticles(MpiWorker_t &world)
 
   MPI_Type_free(&MPI_HBT_Particle);
 
+  /* Sort the received particles by ID. The particles we sent are no longer
+   * needed, so their memory is reused for the sorted copy. */
+  ParallelSortByKey(ReceivedParticles, [](const Particle_t &p) { return p.Id; }, &Particles);
   Particles.swap(ReceivedParticles);
-
-  sort(Particles.begin(), Particles.end(), CompParticleId);
 }

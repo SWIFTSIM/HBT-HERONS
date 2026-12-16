@@ -972,7 +972,7 @@ void SwiftSimReader_t::LoadGroups(MpiWorker_t &world, int snapshotId, std::vecto
 #endif
 
   // Sort particles by host
-  sort(ParticleHosts.begin(), ParticleHosts.end(), CompParticleHost);
+  ParallelSortByKey(ParticleHosts, [](const Particle_t &p) { return p.HostId; });
   if (!ParticleHosts.empty())
   {
     assert(ParticleHosts.back().HostId <= Header.NullGroupId); // max haloid==NullGroupId
