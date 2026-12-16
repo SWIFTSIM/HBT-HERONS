@@ -347,6 +347,9 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
     {
       HBTReal aexp;
       ReadAttribute(particle_data, "Velocities", "a-scale exponent", H5T_HBTReal, &aexp);
+      // Precompute once in double: pow() may set errno so the compiler cannot hoist it,
+      // and keeping double preserves the float-to-double promotion of v[i][j] * pow(double, HBTReal).
+      const double a_factor = pow(Header.ScaleFactor, aexp);
 
       // Read data in chunks to minimize memory overhead
       for (hsize_t offset = 0; offset < read_count; offset += chunksize)
@@ -360,7 +363,7 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
         // Convert units and store the particle velocities
         for (hsize_t i = 0; i < count; i += 1)
           for (int j = 0; j < 3; j += 1)
-            ParticlesToRead[offset + i].PhysicalVelocity[j] = v[i][j] * pow(Header.ScaleFactor, aexp);
+            ParticlesToRead[offset + i].PhysicalVelocity[j] = v[i][j] * a_factor;
       }
     }
 
@@ -387,6 +390,8 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
       else
         name = "Masses";
       ReadAttribute(particle_data, name.c_str(), "a-scale exponent", H5T_HBTReal, &aexp);
+      // Precompute once in double to avoid per-particle pow() calls while matching double promotion.
+      const double a_factor = pow(Header.ScaleFactor, aexp);
       for (hsize_t offset = 0; offset < read_count; offset += chunksize)
       {
         hsize_t count = read_count - offset;
@@ -395,7 +400,7 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
         std::vector<HBTReal> m(count);
         ReadPartialDataset(particle_data, name.c_str(), H5T_HBTReal, m.data(), offset + read_offset, count);
         for (hsize_t i = 0; i < count; i += 1)
-          ParticlesToRead[offset + i].Mass = m[i] * pow(Header.ScaleFactor, aexp);
+          ParticlesToRead[offset + i].Mass = m[i] * a_factor;
       }
     }
 
@@ -406,6 +411,8 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
     {
       HBTReal aexp;
       ReadAttribute(particle_data, "InternalEnergies", "a-scale exponent", H5T_HBTReal, &aexp);
+      // Precompute once in double to avoid per-particle pow() calls while matching double promotion.
+      const double a_factor = pow(Header.ScaleFactor, aexp);
       for (hsize_t offset = 0; offset < read_count; offset += chunksize)
       {
         hsize_t count = read_count - offset;
@@ -414,7 +421,7 @@ void SwiftSimReader_t::ReadSnapshot(int ifile, Particle_t *ParticlesInFile, HBTI
         std::vector<HBTReal> u(count);
         ReadPartialDataset(particle_data, "InternalEnergies", H5T_HBTReal, u.data(), offset + read_offset, count);
         for (hsize_t i = 0; i < count; i += 1)
-          ParticlesToRead[offset + i].InternalEnergy = u[i] * pow(Header.ScaleFactor, aexp);
+          ParticlesToRead[offset + i].InternalEnergy = u[i] * a_factor;
       }
     }
     else
@@ -537,6 +544,9 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
       {
         HBTReal aexp;
         ReadAttribute(particle_data, "Velocities", "a-scale exponent", H5T_HBTReal, &aexp);
+        // Precompute once in double: pow() may set errno so the compiler cannot hoist it,
+        // and keeping double preserves the float-to-double promotion of v[i][j] * pow(double, HBTReal).
+        const double a_factor = pow(Header.ScaleFactor, aexp);
 
         // Read data in chunks to minimize memory overhead
         for (hsize_t offset = 0; offset < read_count; offset += chunksize)
@@ -550,7 +560,7 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
           // Convert units and store the particle velocities
           for (hsize_t i = 0; i < count; i += 1)
             for (int j = 0; j < 3; j += 1)
-              ParticlesToRead[offset + i].PhysicalVelocity[j] = v[i][j] * pow(Header.ScaleFactor, aexp);
+              ParticlesToRead[offset + i].PhysicalVelocity[j] = v[i][j] * a_factor;
         }
       }
 
@@ -577,6 +587,8 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
         else
           name = "Masses";
         ReadAttribute(particle_data, name.c_str(), "a-scale exponent", H5T_HBTReal, &aexp);
+        // Precompute once in double to avoid per-particle pow() calls while matching double promotion.
+        const double a_factor = pow(Header.ScaleFactor, aexp);
         for (hsize_t offset = 0; offset < read_count; offset += chunksize)
         {
           hsize_t count = read_count - offset;
@@ -585,7 +597,7 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
           std::vector<HBTReal> m(count);
           ReadPartialDataset(particle_data, name.c_str(), H5T_HBTReal, m.data(), offset + read_offset, count);
           for (hsize_t i = 0; i < count; i += 1)
-            ParticlesToRead[offset + i].Mass = m[i] * pow(Header.ScaleFactor, aexp);
+            ParticlesToRead[offset + i].Mass = m[i] * a_factor;
         }
       }
 
@@ -596,6 +608,8 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
       {
         HBTReal aexp;
         ReadAttribute(particle_data, "InternalEnergies", "a-scale exponent", H5T_HBTReal, &aexp);
+        // Precompute once in double to avoid per-particle pow() calls while matching double promotion.
+        const double a_factor = pow(Header.ScaleFactor, aexp);
         for (hsize_t offset = 0; offset < read_count; offset += chunksize)
         {
           hsize_t count = read_count - offset;
@@ -604,7 +618,7 @@ void SwiftSimReader_t::ReadGroupParticles(int ifile, Particle_t *ParticlesInFile
           std::vector<HBTReal> u(count);
           ReadPartialDataset(particle_data, "InternalEnergies", H5T_HBTReal, u.data(), offset + read_offset, count);
           for (hsize_t i = 0; i < count; i += 1)
-            ParticlesToRead[offset + i].InternalEnergy = u[i] * pow(Header.ScaleFactor, aexp);
+            ParticlesToRead[offset + i].InternalEnergy = u[i] * a_factor;
         }
       }
       else
