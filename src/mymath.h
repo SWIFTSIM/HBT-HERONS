@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iomanip>
 #include <algorithm>
+#include "parallel_sort.h"
 #include <assert.h>
 #include <chrono>
 #include <cmath>
