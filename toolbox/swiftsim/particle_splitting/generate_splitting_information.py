@@ -139,7 +139,14 @@ def generate_path_to_snapshot(config, snapshot_index):
         subdirectory = ""
         file_ending = ".hdf5"
 
-    return f"{config['SnapshotPath']}/{subdirectory}/{config['SnapshotFileBase']}_{config['SnapshotIdList'][snapshot_index]:04d}" + file_ending
+    base_path = f"{config['SnapshotPath']}/{subdirectory}/{config['SnapshotFileBase']}_{config['SnapshotIdList'][snapshot_index]:04d}"
+
+    # Snapshots within subdirectories may not be split into chunk files, in which
+    # case we fall back to the name without a file index (e.g. snap_0001.hdf5).
+    if (file_ending != ".hdf5") and (not os.path.exists(base_path + file_ending.format(file_nr=0))):
+        file_ending = ".hdf5"
+
+    return base_path + file_ending
 
 def load_snapshot(file_path):
     '''
