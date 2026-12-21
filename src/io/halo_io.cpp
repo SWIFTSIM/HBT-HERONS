@@ -35,7 +35,7 @@ void HaloSnapshot_t::Load(MpiWorker_t &world, const ParticleSnapshot_t &partsnap
   else if (IsApostleGroup(GroupFileFormat))
     ApostleReader_t().LoadGroups(world, SnapshotId, Halos);
   else if (IsSwiftSimGroup(GroupFileFormat))
-    SwiftSimReader_t().LoadGroups(world, SnapshotId, Halos);
+    SwiftSimReader_t().LoadGroups(world, SnapshotId, Halos, &partsnap);
   else if (GroupFileFormat == "my_group_format")
   {
     /* Insert your halo reader here. Input SnapshotId and create a filled halo
