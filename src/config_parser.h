@@ -56,6 +56,8 @@ public:
   bool SaveBoundParticleProperties;
   bool SaveBoundParticleBindingEnergies;
   bool SaveBoundParticlePotentialEnergies;
+  bool ThreadLargeGroups; // unbind FoF groups that dominate a rank's work with all of its threads, one at a time
+  bool BalanceOnUnbindingCost; // weight FoFs by their predicted unbinding cost, rather than particle number, when assigning them to ranks
   bool MergeTrappedSubhalos; // whether to MergeTrappedSubhalos, see code paper for more info.
   bool MergerCriterionSymmetric; // whether the phase-space merger test uses the core dispersion of both subhaloes.
   bool PotentialEstimateUpscaleMassesPerType;
@@ -122,6 +124,8 @@ public:
     MergeTrappedSubhalos = false;
 #else
     MergeTrappedSubhalos = true;
+    BalanceOnUnbindingCost = true;
+    ThreadLargeGroups = true;
 #endif
     MergerCriterionSymmetric = true;
     MajorProgenitorMassRatio = 0.8;

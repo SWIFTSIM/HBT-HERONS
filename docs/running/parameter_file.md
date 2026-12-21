@@ -49,6 +49,8 @@ These options specify the format of the simulation particle and FoF group data. 
 | `SaveBoundParticleBindingEnergies`                           | 0 | If the internally calculated binding energies of particles bound to subhaloes should be saved alongside the subhalo catalogues. |
 | `SaveBoundParticlePotentialEnergies`                           | 0 | If the internally calculated potential energies of particles bound to subhaloes should be saved alongside the subhalo catalogues. |
 | `MaxConcurrentIO`                           | 10 | Maximum number of MPI ranks that read from the input files at the same time. |
+| `BalanceOnUnbindingCost`                           | 1 | If FoF groups are distributed across MPI ranks so that each rank gets a similar predicted unbinding cost, rather than a similar number of particles. The cost per particle is measured, as a function of group size, while unbinding each output, and used for the next one. The first output analysed in a run is always balanced on particle number. |
+| `ThreadLargeGroups`                           | 1 | If FoF groups that alone make up a large fraction of the unbinding work of a rank are unbound one at a time using all OpenMP threads of the rank, before the remaining groups are unbound concurrently. Has no effect with one thread per rank. |
 
 ## Units
 

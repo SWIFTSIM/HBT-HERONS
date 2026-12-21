@@ -3,6 +3,7 @@
 #include <chrono>
 #include <iostream>
 #include <algorithm>
+#include <functional>
 
 #include "datatypes.h"
 #include "gravity_tree.h"
@@ -881,12 +882,20 @@ void SubhaloSnapshot_t::RefineParticles(MpiWorker_t &world)
   }
 #else
   HBTInt NumHalos = MemberTable.SubGroups.size();
-#pragma omp parallel for schedule(dynamic, 1) if (ParallelizeHaloes)
-  for (HBTInt haloid = 0; haloid < NumHalos; haloid++)
-  {
+  /* Unbinding time and particle number of FoF groups, binned by group size.
+   * Used to calibrate the cost model that balances the next snapshot. */
+  const int NumCostBins = UnbindingCostModel_t::NumBins;
+  std::vector<double> CostTimeVec(NumCostBins, 0.), CostParticlesVec(NumCostBins, 0.);
+  double *CostTime = CostTimeVec.data(), *CostParticles = CostParticlesVec.data();
+  /* Unbinds every subhalo of one FoF group, depth first. Occupancy is the
+   * number of threads the call keeps busy, used to convert its wall time into
+   * the thread-seconds charged to the cost model. */
+  auto UnbindGroup = [&](HBTInt haloid, double *GroupCostTime, double *GroupCostParticles, int Occupancy) {
     auto &subgroup = MemberTable.SubGroups[haloid];
-    if (subgroup.size() == 0)
-      continue;
+    HBTInt GroupParticles = 0;
+    for (HBTInt i = 0; i < subgroup.size(); i++)
+      GroupParticles += Subhalos[subgroup[i]].Particles.size();
+    const double GroupStart = omp_get_wtime();
     // add new satellites to central's NestedSubhalos
     auto &central = Subhalos[subgroup[0]];
     auto &nests = central.NestedSubhalos;
@@ -896,7 +905,52 @@ void SubhaloSnapshot_t::RefineParticles(MpiWorker_t &world)
     nests.insert(nests.end(), heads.begin() + 1, heads.end());
     central.RecursiveUnbind(Subhalos, *this);
     nests.resize(old_membercount); // restore old satellite list
+    const int CostBin = UnbindingCostModel_t::Bin(GroupParticles);
+    GroupCostTime[CostBin] += Occupancy * (omp_get_wtime() - GroupStart);
+    GroupCostParticles[CostBin] += GroupParticles;
+  };
+
+  /* Work order. Groups are processed from the most to the least expensive
+   * (predicted cost, or particle number before the model is calibrated), so the
+   * longest jobs do not start last and leave the other threads idle at the end.
+   * A group that alone costs more than LargeGroupShare of one thread's fair
+   * share is unbound before the others, outside the thread-parallel loop, so
+   * that the parallel loops inside the unbinding use every thread of the rank.
+   * Without this, one thread unbinds it and the rank waits for that thread. */
+  const int NumThreads = omp_get_max_threads();
+  const double LargeGroupShare = 0.5;
+  std::vector<std::pair<HBTInt, HBTInt>> GroupOrder; // (predicted cost, haloid)
+  GroupOrder.reserve(NumHalos);
+  HBTInt TotalPredictedCost = 0;
+  for (HBTInt haloid = 0; haloid < NumHalos; haloid++)
+  {
+    auto &subgroup = MemberTable.SubGroups[haloid];
+    if (subgroup.size() == 0)
+      continue;
+    HBTInt GroupParticles = 0;
+    for (HBTInt i = 0; i < subgroup.size(); i++)
+      GroupParticles += Subhalos[subgroup[i]].Particles.size();
+    HBTInt cost = UnbindingCostModel.Weight(GroupParticles);
+    GroupOrder.emplace_back(cost, haloid);
+    TotalPredictedCost += cost;
   }
+  std::sort(GroupOrder.begin(), GroupOrder.end(), std::greater<std::pair<HBTInt, HBTInt>>());
+
+  size_t NumLargeGroups = 0;
+  if (HBTConfig.ThreadLargeGroups && NumThreads > 1 && ParallelizeHaloes)
+    while (NumLargeGroups < GroupOrder.size() &&
+           GroupOrder[NumLargeGroups].first > LargeGroupShare * TotalPredictedCost / NumThreads)
+      NumLargeGroups++;
+
+  /* Large groups: one at a time, each using all threads. */
+  for (size_t i = 0; i < NumLargeGroups; i++)
+    UnbindGroup(GroupOrder[i].second, CostTime, CostParticles, NumThreads);
+
+  /* Remaining groups: one per thread, most expensive first. */
+  const HBTInt NumSmallGroups = GroupOrder.size() - NumLargeGroups;
+#pragma omp parallel for schedule(dynamic, 1) reduction(+ : CostTime[:NumCostBins], CostParticles[:NumCostBins]) if (ParallelizeHaloes)
+  for (HBTInt i = 0; i < NumSmallGroups; i++)
+    UnbindGroup(GroupOrder[NumLargeGroups + i].second, CostTime, CostParticles, 1);
 // unbind field subs
 #pragma omp parallel
   {
@@ -909,10 +963,19 @@ void SubhaloSnapshot_t::RefineParticles(MpiWorker_t &world)
     }
     // unbind new-born subs
     HBTInt NumSubOld = MemberTable.AllMembers.size(), NumSub = Subhalos.size();
-#pragma omp for schedule(dynamic, 1)
+    /* New-born subhaloes are the only work after a cold start, so they are
+     * timed too; otherwise the cost model would stay uncalibrated for one
+     * more snapshot. Each one is assumed to cost about as much as a FoF group
+     * of the same particle number. */
+#pragma omp for schedule(dynamic, 1) reduction(+ : CostTime[:NumCostBins], CostParticles[:NumCostBins])
     for (HBTInt i = NumSubOld; i < NumSub; i++)
     {
+      const HBTInt NewbornParticles = Subhalos[i].Particles.size();
+      const double NewbornStart = omp_get_wtime();
       Subhalos[i].Unbind(*this);
+      const int NewbornBin = UnbindingCostModel_t::Bin(NewbornParticles);
+      CostTime[NewbornBin] += omp_get_wtime() - NewbornStart;
+      CostParticles[NewbornBin] += NewbornParticles;
     }
 #pragma omp for schedule(dynamic, 1)
     for (HBTInt i = 0; i < NumSub; i++)
@@ -926,6 +989,17 @@ void SubhaloSnapshot_t::RefineParticles(MpiWorker_t &world)
 #endif // INCLUSIVE_MASS
 
   ImbalanceTimer.Tick("end");
+#ifndef INCLUSIVE_MASS
+  {
+    HBTInt LocalLarge = NumLargeGroups, GlobalLarge = 0, MaxLarge = 0;
+    MPI_Allreduce(&LocalLarge, &GlobalLarge, 1, MPI_HBT_INT, MPI_SUM, world.Communicator);
+    MPI_Allreduce(&LocalLarge, &MaxLarge, 1, MPI_HBT_INT, MPI_MAX, world.Communicator);
+    if (world.rank() == 0)
+      std::cout << "    FoF groups unbound with all threads of their rank: " << GlobalLarge << " (max " << MaxLarge
+                << " on one rank)" << std::endl;
+  }
+  UnbindingCostModel.Calibrate(world.Communicator, CostTimeVec, CostParticlesVec);
+#endif
 
   PrintTimeImbalanceStatistics(world, ImbalanceTimer);
   PrintSubhaloStatistics(world);

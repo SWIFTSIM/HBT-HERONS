@@ -257,14 +257,25 @@ static std::vector<IdRank_t> SpatialAssignmentWithRebalancing(MpiWorker_t &world
     for (int j = 0; j < 3; j++)
       step[j] = HBTConfig.BoxSize / dims[j];
 
+    /* The load of a FoF is its predicted unbinding cost if the cost model has
+     * been calibrated by a previous snapshot, and its particle number
+     * otherwise. Variables below keep "Particles" in their name, but hold
+     * loads in whichever of the two units is in use. */
+    const bool UseCost = HBTConfig.BalanceOnUnbindingCost && UnbindingCostModel.IsCalibrated;
+    std::vector<HBTInt> HaloLoad(GlobalHaloSizes.size());
+    for (size_t i = 0; i < GlobalHaloSizes.size(); i++)
+      HaloLoad[i] = UseCost ? UnbindingCostModel.Weight(GlobalHaloSizes[i].NumberParticles)
+                            : GlobalHaloSizes[i].NumberParticles;
+    std::cout << "      Balancing FoFs by " << (UseCost ? "predicted unbinding cost." : "particle number.") << std::endl;
+
     std::vector<HBTInt> ParticlesOnRank(NumProc, 0);
     HBTInt LargestHaloParticles = 0;
     for (size_t i = 0; i < GlobalHaloSizes.size(); i++)
     {
       GlobalHaloSizes[i].TargetRank = AssignCell(GlobalHaloSizes[i].ComovingAveragePosition, step, dims);
-      ParticlesOnRank[GlobalHaloSizes[i].TargetRank] += GlobalHaloSizes[i].NumberParticles;
-      if (GlobalHaloSizes[i].NumberParticles > LargestHaloParticles)
-        LargestHaloParticles = GlobalHaloSizes[i].NumberParticles;
+      ParticlesOnRank[GlobalHaloSizes[i].TargetRank] += HaloLoad[i];
+      if (HaloLoad[i] > LargestHaloParticles)
+        LargestHaloParticles = HaloLoad[i];
     }
 
     /* Greedy rebalancing: repeatedly move the largest FoF that fits from the most
@@ -282,9 +293,9 @@ static std::vector<IdRank_t> SpatialAssignmentWithRebalancing(MpiWorker_t &world
       HBTInt InitialMax = *std::max_element(ParticlesOnRank.begin(), ParticlesOnRank.end());
       HBTInt InitialMin = *std::min_element(ParticlesOnRank.begin(), ParticlesOnRank.end());
       std::cout << "      Starting greedy rebalancing of " << GlobalHaloSizes.size() << " FoFs across " << NumProc
-                << " ranks. Mean particles/rank = " << MeanParticles << ". Initial max/mean = "
+                << " ranks. Mean load/rank = " << MeanParticles << ". Initial max/mean = "
                 << (double)InitialMax / MeanParticles << ", initial min/mean = " << (double)InitialMin / MeanParticles
-                << ". Largest single FoF has " << LargestHaloParticles << " particles ("
+                << ". Largest single FoF has load " << LargestHaloParticles << " ("
                 << (double)LargestHaloParticles / MeanParticles << "x mean)";
       if (LargestHaloParticles > MeanParticles)
         std::cout << ". Since a FoF cannot be split across ranks, this alone puts a hard floor of "
@@ -297,7 +308,7 @@ static std::vector<IdRank_t> SpatialAssignmentWithRebalancing(MpiWorker_t &world
     using HaloEntry_t = std::pair<HBTInt, int>;
     std::vector<std::multiset<HaloEntry_t, std::greater<HaloEntry_t>>> RankHalos(NumProc);
     for (int i = 0; i < (int)GlobalHaloSizes.size(); i++)
-      RankHalos[GlobalHaloSizes[i].TargetRank].emplace(GlobalHaloSizes[i].NumberParticles, i);
+      RankHalos[GlobalHaloSizes[i].TargetRank].emplace(HaloLoad[i], i);
 
     /* Ordered set of (load, rank), so finding the most and least loaded ranks is
      * O(log NumProc) per move rather than a linear scan over all ranks. Ties are
