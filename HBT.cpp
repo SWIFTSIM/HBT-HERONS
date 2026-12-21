@@ -109,6 +109,9 @@ int main(int argc, char **argv)
     subsnap.AssignHosts(world, halosnap, partsnap);
     global_timer.Tick("assign_hosts", world.Communicator);
 
+    // The particle ID->index hash is not used after host assignment, so free its memory early
+    partsnap.ClearParticleHash();
+
     /* Store the NumTracersForDescendants most bound particles of subhaloes
      * resolved in the previous output. These will be used after unbinding to
      * determine which subhalo has accreted them. Need to do here since
